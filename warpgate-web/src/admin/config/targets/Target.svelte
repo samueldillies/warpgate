@@ -451,6 +451,54 @@
                                         }}
                                     />
                                 {/if}
+
+                                {#if target.options.auth?.kind === 'IamRole'}
+                                    <details class="mt-3">
+                                        <summary>Advanced</summary>
+                                        <FormGroup
+                                            floating
+                                            label="Role ARN"
+                                            class="mt-3"
+                                        >
+                                            <input
+                                                class="form-control"
+                                                placeholder="arn:aws:iam::123456789012:role/example"
+                                                bind:value={target.options.auth
+                                                    .roleArn}
+                                            >
+                                            <small class="form-text text-muted">
+                                                Role to assume before
+                                                connecting, e.g. for a database
+                                                in another AWS account. Leave
+                                                empty to use Warpgate's own
+                                                credentials.
+                                            </small>
+                                        </FormGroup>
+                                        <FormGroup floating label="External ID">
+                                            <input
+                                                class="form-control"
+                                                bind:value={target.options.auth
+                                                    .externalId}
+                                            >
+                                            <small class="form-text text-muted">
+                                                Only if the role's trust policy
+                                                requires one.
+                                            </small>
+                                        </FormGroup>
+                                        <FormGroup floating label="Region">
+                                            <input
+                                                class="form-control"
+                                                placeholder="us-east-1"
+                                                bind:value={target.options.auth
+                                                    .region}
+                                            >
+                                            <small class="form-text text-muted">
+                                                Leave empty to read it from the
+                                                RDS hostname.
+                                            </small>
+                                        </FormGroup>
+                                    </details>
+                                {/if}
                             </Section>
                         {/if}
 

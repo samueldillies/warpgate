@@ -52,6 +52,29 @@
       ]
     },
     "DatabaseTargetIamRoleAuth": {
+      "properties": {
+        "external_id": {
+          "description": "External ID to pass when assuming `role_arn`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "description": "AWS region of the database. Parsed from the target hostname when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role_arn": {
+          "description": "IAM role to assume before generating the auth token, e.g. for a\ndatabase in another AWS account. Warpgate's own credentials are used\nwhen unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "DatabaseTargetPasswordAuth": {

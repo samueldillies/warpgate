@@ -1790,7 +1790,14 @@
             }
           },
           "400": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "description": "",
@@ -6368,7 +6375,24 @@
       },
       "DatabaseTargetIamRoleAuth": {
         "type": "object",
-        "title": "DatabaseTargetIamRoleAuth"
+        "title": "DatabaseTargetIamRoleAuth",
+        "properties": {
+          "role_arn": {
+            "type": "string",
+            "description": "IAM role to assume before generating the auth token, e.g. for a\ndatabase in another AWS account. Warpgate's own credentials are used\nwhen unset.",
+            "maxLength": 2048
+          },
+          "external_id": {
+            "type": "string",
+            "description": "External ID to pass when assuming `role_arn`",
+            "maxLength": 1224
+          },
+          "region": {
+            "type": "string",
+            "description": "AWS region of the database. Parsed from the target hostname when unset.",
+            "maxLength": 64
+          }
+        }
       },
       "DatabaseTargetPasswordAuth": {
         "type": "object",

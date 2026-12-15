@@ -376,7 +376,24 @@ pub struct DatabaseTargetPasswordAuth {
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq, Object, Default, JsonSchema)]
-pub struct DatabaseTargetIamRoleAuth {}
+pub struct DatabaseTargetIamRoleAuth {
+    /// IAM role to assume before generating the auth token, e.g. for a
+    /// database in another AWS account. Warpgate's own credentials are used
+    /// when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[oai(validator(max_length = 2048))]
+    pub role_arn: Option<String>,
+
+    /// External ID to pass when assuming `role_arn`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[oai(validator(max_length = 1224))]
+    pub external_id: Option<String>,
+
+    /// AWS region of the database. Parsed from the target hostname when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[oai(validator(max_length = 64))]
+    pub region: Option<String>,
+}
 
 impl Default for DatabaseTargetAuth {
     fn default() -> Self {
@@ -1421,5 +1438,31 @@ mod tests {
     #[test]
     fn malformed_reference_is_a_stored_secret() {
         assert_eq!(malformed_options().stored_secrets_mut().len(), 1);
+    }
+
+    /// Targets saved before `role_arn`, `external_id` and `region` existed
+    /// must load unchanged, and unset fields must not be written back.
+    #[test]
+    fn database_iam_role_auth_fields_are_optional() {
+        let legacy: DatabaseTargetAuth = serde_json::from_str(r#"{"kind":"iam_role"}"#).unwrap();
+        assert_eq!(
+            legacy,
+            DatabaseTargetAuth::IamRole(DatabaseTargetIamRoleAuth::default())
+        );
+        assert_eq!(
+            serde_json::to_string(&legacy).unwrap(),
+            r#"{"kind":"iam_role"}"#
+        );
+
+        let cross_account = DatabaseTargetAuth::IamRole(DatabaseTargetIamRoleAuth {
+            role_arn: Some("arn:aws:iam::123456789012:role/warpgate".into()),
+            external_id: Some("ext".into()),
+            region: Some("eu-west-3".into()),
+        });
+        let json = serde_json::to_string(&cross_account).unwrap();
+        assert_eq!(
+            serde_json::from_str::<DatabaseTargetAuth>(&json).unwrap(),
+            cross_account
+        );
     }
 }

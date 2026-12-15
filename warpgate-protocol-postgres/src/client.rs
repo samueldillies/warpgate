@@ -140,11 +140,12 @@ impl PostgresClient {
                 .await?
                 .expose_secret()
                 .clone(),
-            warpgate_common::DatabaseTargetAuth::IamRole(_) => {
+            warpgate_common::DatabaseTargetAuth::IamRole(auth) => {
                 warpgate_aws::generate_rds_auth_token(
                     &target.host,
                     target.port,
                     &target.username,
+                    auth,
                     aws_crypto_level,
                 )
                 .await
