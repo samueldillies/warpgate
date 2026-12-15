@@ -1,0 +1,124 @@
+# Galadrim's fork only (not meant for upstream). Every day: when warp-tech/warpgate publishes a release, apply our
+# change (branch feat/rds-iam-assume-role, "role to assume per IAM database target") on top of that release's tag,
+# push it as galadrim/<tag>, build the arm64 Linux binary Galadrim's Warpgate machine runs, and open an issue with
+# its sha256 and the published security advisories. Deploying stays a human step (galadrim-identity,
+# warpgate/install.sh: WARPGATE_BUILD and WARPGATE_SHA256).
+name: Galadrim upstream watch
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build (empty: the latest release)"
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: galadrim-upstream
+  cancel-in-progress: false
+
+env:
+  FEATURE: feat/rds-iam-assume-role
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag=${INPUT_TAG:-$(gh api repos/warp-tech/warpgate/releases/latest --jq .tag_name)}
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected tag: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code origin "refs/heads/galadrim/$tag" >/dev/null; then
+            echo "galadrim/$tag exists already: nothing to do"; echo "build=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git remote add upstream https://github.com/warp-tech/warpgate.git
+          git fetch --quiet upstream main "refs/tags/$tag:refs/tags/$tag"
+          git fetch --quiet origin "$FEATURE"
+          base=$(git merge-base upstream/main "origin/$FEATURE")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet -b "galadrim/$tag" "$tag"
+          if ! git cherry-pick "$base..origin/$FEATURE"; then
+            git cherry-pick --abort || true
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Warpgate $tag: our change does not apply" \
+              --body "Warpgate $tag is out (https://github.com/warp-tech/warpgate/releases/tag/$tag). Cherry-picking \`$FEATURE\` onto it conflicts: rebase it by hand. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "build=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git push --quiet origin "galadrim/$tag"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ubuntu-22.04-arm   # as upstream's release build: older image for glibc compatibility
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libssl-dev pkg-config
+      - uses: actions/checkout@v4
+        with:
+          ref: galadrim/${{ needs.prepare.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4   # openapi-generator (npm postinstall)
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Admin UI
+        run: cd warpgate-web && npm ci && npm run build
+      - name: Warpgate
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          cargo build --all-features --release --target aarch64-unknown-linux-gnu
+        env:
+          SOURCE_DATE_EPOCH: "0"
+      - id: sum
+        run: |
+          bin=target/aarch64-unknown-linux-gnu/release/warpgate
+          { echo "sha=$(sha256sum "$bin" | cut -d' ' -f1)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "version=$("$bin" version)"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warpgate-galadrim-${{ needs.prepare.outputs.tag }}-arm64-linux
+          path: target/aarch64-unknown-linux-gnu/release/warpgate
+      - name: Issue
+        env:
+          SHA: ${{ steps.sum.outputs.sha }}
+          COMMIT: ${{ steps.sum.outputs.commit }}
+          VERSION: ${{ steps.sum.outputs.version }}
+        run: |
+          set -euo pipefail
+          advisories=$(gh api "repos/warp-tech/warpgate/security-advisories?state=published&per_page=10" \
+            --jq '.[] | "- \(.published_at[0:10]) \(.severity): \(.summary) (\(.html_url))"' 2>/dev/null || echo "- (could not list)")
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Warpgate $TAG: Galadrim build ready" --body "$(cat <<BODY
+          Warpgate $TAG is out: https://github.com/warp-tech/warpgate/releases/tag/$TAG
+
+          Our change applied on top of the tag: branch \`galadrim/$TAG\`, commit \`$COMMIT\` (\`$VERSION\`).
+          arm64 Linux binary: artifact of $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          sha256: \`$SHA\`
+
+          Latest published security advisories of Warpgate:
+          $advisories
+
+          To deploy (galadrim-identity, warpgate/RUNBOOK.md): test it, put the binary in the bucket under
+          config/bin/warpgate-$COMMIT-arm64-linux, set WARPGATE_BUILD=$COMMIT and WARPGATE_SHA256=$SHA in install.sh.
+          BODY
+          )"
